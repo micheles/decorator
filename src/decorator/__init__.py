@@ -238,8 +238,8 @@ class FunctionMaker:
         if mo is None:
             raise SyntaxError('not a valid function template\n%s' % src)
         name = mo.group(1)  # extract the function name
-        names = set([name] + [arg.strip(' *') for arg in
-                              self.shortsignature.split(',')])
+        names = set([name] + [arg.strip(' *').split('=')[0].strip(' *')
+                              for arg in self.shortsignature.split(',')])
         for n in names:
             if n in ('_func_', '_call_'):
                 raise NameError('{} is overridden in\n{}'.format(n, src))
