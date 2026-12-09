@@ -238,6 +238,16 @@ class ExtraTestCase(unittest.TestCase):
         self.assertEqual(generic(1), 4)
         self.assertEqual(generic('x'), 'xxx')
 
+    def test_dispatch_on_keeps_dispatch_args_keyword(self):
+        # a keyword named like the wrapper's internal parameter must reach
+        # the wrapped function through **kwargs
+        def original(dispatch_args, /, **kwargs):
+            return dispatch_args, kwargs
+
+        generic = dispatch_on('dispatch_args')(original)
+        self.assertEqual(generic(1, dispatch_args=2),
+                         original(1, dispatch_args=2))
+
     def test_unique_filenames(self):
         @decorator
         def d1(f, *args, **kwargs):
