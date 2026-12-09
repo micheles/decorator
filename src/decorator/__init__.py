@@ -565,7 +565,7 @@ def dispatch_on(*dispatch_args):
                 lst.append(tuple(a.__name__ for a in ancs))
             return lst
 
-        def _dispatch(dispatch_args, *args, **kw):
+        def _dispatch(dispatch_args, /, *args, **kw):
             types = tuple(type(arg) for arg in dispatch_args)
             try:  # fast path
                 f = typemap[types]
