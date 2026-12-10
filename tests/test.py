@@ -170,12 +170,21 @@ class ExtraTestCase(unittest.TestCase):
             'add2(a: int, b: int)', 'return add(a, b)',
             evaldict={'add': add})
         self.assertEqual(add2(6, 8), 14)
+        self.assertEqual(add2.__annotations__, {'a': int, 'b': int})
 
         # a signature string with a return annotation must not raise
         add3 = FunctionMaker.create(
             'add3(a: int, b: int) -> int', 'return add(a, b)',
             evaldict={'add': add})
         self.assertEqual(add3(6, 8), 14)
+        self.assertEqual(
+            add3.__annotations__, {'a': int, 'b': int, 'return': int})
+        self.assertEqual(str(inspect.signature(add3)), '(a: int, b: int) -> int')
+
+        # return annotation without parameter annotations is also preserved
+        f = FunctionMaker.create('f(a) -> int', 'return a', {})
+        self.assertEqual(f.__annotations__, {'return': int})
+        self.assertEqual(str(inspect.signature(f)), '(a) -> int')
 
     def test_decoratorx_positional_only_parameters(self):
         @decoratorx
