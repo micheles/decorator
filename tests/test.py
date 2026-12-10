@@ -351,6 +351,34 @@ class TestSingleDispatch(unittest.TestCase):
         self.assertEqual(g(1, object()), "base")
         self.assertEqual(g(object(), object()), "base")
 
+    def test_object_with_virtual_ancestor_uses_default(self):
+        # object() is Hashable, but object cannot be linearized before
+        # Hashable: object instances must use the default implementation
+        @singledispatch
+        def g(obj):
+            return "base"
+
+        @g.register(c.Hashable)
+        def g_hashable(obj):
+            return "hashable"
+
+        self.assertEqual(g(object()), "base")
+        self.assertEqual(g(1), "hashable")
+        self.assertEqual(g.dispatch_info(object), [])
+
+        @dispatch_on('left', 'right')
+        def h(left, right):
+            return "base"
+
+        @h.register(c.Hashable, int)
+        def h_hashable_int(left, right):
+            return "hashable, int"
+
+        self.assertEqual(h(object(), 1), "base")
+        self.assertEqual(h(1, object()), "base")
+        self.assertEqual(h(object(), object()), "base")
+        self.assertEqual(h(1, 1), "hashable, int")
+
     def test_virtual_ancestor_of_final_types(self):
         # see https://github.com/micheles/decorator/issues/198
         @singledispatch

@@ -531,7 +531,12 @@ def dispatch_on(*dispatch_args):
             lists = []
             for t, vas in zip(types, vancestors(*types)):
                 n_vas = len(vas)
-                if n_vas > 1:
+                if t is object:
+                    # object instances use the default implementation:
+                    # object comes first in its own MRO, so it cannot have
+                    # a virtual ancestor like Hashable after it
+                    mro = [object]
+                elif n_vas > 1:
                     raise RuntimeError(
                         'Ambiguous dispatch for {}: {}'.format(t, vas))
                 elif n_vas == 1:
