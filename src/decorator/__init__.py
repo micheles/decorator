@@ -320,6 +320,7 @@ def decorate(func, caller, extras=(), kwsyntax=False):
         func = copy.copy(func)
         func.__dict__ = func.__dict__.copy()
         func = functools.update_wrapper(func, func.func)
+        func.__dict__['__signature__'] = sig
     fun: Callable[..., Any]
     if iscoroutinefunction(caller):
         async def async_fun(*args, **kw):
