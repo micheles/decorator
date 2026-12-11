@@ -773,6 +773,21 @@ class PartialTestCase(unittest.TestCase):
         self.assertEqual(first("y"), '<before>xy<after>')
         self.assertEqual(second("z"), '<before>xz<after>')
 
+    def test_partial_of_decorated_function_keeps_bound_signature(self):
+        @partial_before_after
+        def origin_func(x, y):
+            return x + y
+
+        original = functools.partial(origin_func, "x")
+        signature = inspect.signature(original)
+        wrapped = partial_before_after(original)
+
+        self.assertEqual(tuple(signature.parameters), ('y',))
+        self.assertEqual(inspect.signature(wrapped), signature)
+        self.assertEqual(inspect.signature(wrapped.__wrapped__), signature)
+        self.assertEqual(inspect.signature(original), signature)
+        self.assertEqual(wrapped("y"), '<before><before>xy<after><after>')
+
 
 class FunctionMakerAnnotationsTestCase(unittest.TestCase):
     @staticmethod
