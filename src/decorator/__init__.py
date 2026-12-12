@@ -505,7 +505,9 @@ def dispatch_on(*dispatch_args):
         """Decorator turning a function into a generic function"""
 
         # first check the dispatch arguments
-        argset = set(getfullargspec(func).args)
+        argspec = getfullargspec(func)
+        argset = set(argspec.args + argspec.kwonlyargs)
+        kwonly_dispatch_args = set(dispatch_args).intersection(argspec.kwonlyargs)
         if not set(dispatch_args) <= argset:
             raise NameError('Unknown dispatch arguments %s' % dispatch_str)
 
@@ -550,7 +552,10 @@ def dispatch_on(*dispatch_args):
             check(types)
 
             def dec(f):
-                check(getfullargspec(f).args, operator.lt, ' in ' + f.__name__)
+                argspec = getfullargspec(f)
+                check(argspec.args + [arg for arg in argspec.kwonlyargs
+                                      if arg in kwonly_dispatch_args],
+                      operator.lt, ' in ' + f.__name__)
                 typemap[types] = f
                 return f
             return dec
