@@ -329,6 +329,69 @@ singledispatch = dispatch_on('obj')
 
 
 class TestSingleDispatch(unittest.TestCase):
+    def test_positional_dispatch_rejects_keyword_only_implementation(self):
+        @singledispatch
+        def render(obj):
+            return obj
+
+        def render_int(*, obj):
+            return obj
+
+        with self.assertRaises(TypeError):
+            render.register(int)(render_int)
+
+    def test_keyword_only_dispatch(self):
+        @dispatch_on('value')
+        def render(label, *, value):
+            return 'default', label, value
+
+        @render.register(int)
+        def render_int(label, *, value):
+            return 'int', label, value
+
+        self.assertEqual(render('example', value=2), ('int', 'example', 2))
+        self.assertEqual(render('example', value='text'),
+                         ('default', 'example', 'text'))
+        self.assertEqual(inspect.signature(render),
+                         inspect.signature(render.default))
+        with self.assertRaises(TypeError):
+            render('example', 2)
+
+    def test_only_keyword_dispatch_with_default(self):
+        @dispatch_on('value')
+        def render(*, value=0):
+            return 'default', value
+
+        @render.register(int)
+        def render_int(*, value):
+            return 'int', value
+
+        self.assertEqual(render(), ('int', 0))
+        self.assertEqual(render(value=2), ('int', 2))
+        self.assertEqual(render(value='text'), ('default', 'text'))
+        self.assertEqual(inspect.signature(render),
+                         inspect.signature(render.default))
+        with self.assertRaises(NameError):
+            dispatch_on('missing')(render.default)
+        with self.assertRaises(TypeError):
+            render.register(int)(lambda: None)
+
+    def test_multiple_dispatch_with_keyword_only_argument(self):
+        @dispatch_on('left', 'right')
+        def render(left, *, right='text'):
+            return 'default', left, right
+
+        @render.register(int, str)
+        def render_int_str(left, *, right):
+            return 'int-str', left, right
+
+        self.assertEqual(render(2, right='word'), ('int-str', 2, 'word'))
+        self.assertEqual(render(left=2, right='word'), ('int-str', 2, 'word'))
+        self.assertEqual(render(2), ('int-str', 2, 'text'))
+        self.assertEqual(render(2, right=3), ('default', 2, 3))
+        self.assertEqual(inspect.signature(render),
+                         inspect.signature(render.default))
+
     def test_object_uses_default(self):
         @singledispatch
         def g(obj):
