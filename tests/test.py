@@ -156,6 +156,26 @@ class ExtraTestCase(unittest.TestCase):
     def test_qualname(self):
         self.assertEqual(doc.operation1.__qualname__, 'operation1')
 
+    def test_callable_instance(self):
+        class Lookup:
+            __slots__ = ()
+
+            def __call__(self, index, *, offset=1):
+                return index + offset
+
+        @decorator
+        def identity(func, *args, **kwargs):
+            return func(*args, **kwargs)
+
+        lookup = Lookup()
+        wrapped = identity(lookup)
+        self.assertEqual(wrapped(2), 3)
+        self.assertEqual(wrapped(2, offset=5), 7)
+        self.assertEqual(inspect.signature(wrapped), inspect.signature(lookup))
+        self.assertEqual(wrapped.__name__, Lookup.__name__)
+        self.assertEqual(wrapped.__qualname__, Lookup.__qualname__)
+        self.assertIs(wrapped.__wrapped__, lookup)
+
     def test_signature(self):
         sig = inspect.signature(doc.f1)
         self.assertEqual(str(sig), '(x)')
