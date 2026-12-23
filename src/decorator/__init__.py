@@ -566,12 +566,9 @@ def dispatch_on(*dispatch_args):
             return lst
 
         def _dispatch(dispatch_args, *args, **kw):
-            types = tuple(type(arg) for arg in dispatch_args)
-            try:  # fast path
-                f = typemap[types]
-            except KeyError:
-                pass
-            else:
+            types = tuple(map(type, dispatch_args))
+            f = typemap.get(types)  # fast path
+            if f is not None:
                 return f(*args, **kw)
             combinations = itertools.product(*ancestors(*types))
             next(combinations, None)  # the first one has been already tried
