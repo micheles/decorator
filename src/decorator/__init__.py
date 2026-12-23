@@ -307,7 +307,7 @@ def fix(args, kwargs, sig):
     return ba.args, ba.kwargs
 
 
-def decorate(func, caller, extras=(), kwsyntax=False):
+def decorate(func, caller, extras=(), kwsyntax=False, extra_kw=None):
     """
     Decorates a function/generator/coroutine using a caller.
     If kwsyntax is True calling the decorated functions with keyword
@@ -325,19 +325,19 @@ def decorate(func, caller, extras=(), kwsyntax=False):
         async def async_fun(*args, **kw):
             if not kwsyntax:
                 args, kw = fix(args, kw, sig)
-            return await caller(func, *(extras + args), **kw)
+            return await caller(func, *(extras + args), **{**kw, **(extra_kw or {})})
         fun = async_fun
     elif isgeneratorfunction(caller):
         def generator_fun(*args, **kw):
             if not kwsyntax:
                 args, kw = fix(args, kw, sig)
-            return (yield from caller(func, *(extras + args), **kw))
+            return (yield from caller(func, *(extras + args), **{**kw, **(extra_kw or {})}))
         fun = generator_fun
     else:
         def sync_fun(*args, **kw):
             if not kwsyntax:
                 args, kw = fix(args, kw, sig)
-            return caller(func, *(extras + args), **kw)
+            return caller(func, *(extras + args), **{**kw, **(extra_kw or {})})
         fun = sync_fun
 
     fun.__doc__ = func.__doc__
@@ -396,17 +396,52 @@ def decorator(caller, _func=None, kwsyntax=False):
         return decorate(_func, caller, (), kwsyntax)
     # else return a decorator function
     sig = inspect_sig(caller)
-    dec_params = [p for p in sig.parameters.values() if p.kind is POS]
+    pos_params = [p for p in sig.parameters.values()
+                  if p.kind in (Parameter.POSITIONAL_ONLY, POS)]
+    kwonly_params = [p for p in sig.parameters.values()
+                     if p.kind is Parameter.KEYWORD_ONLY]
+    dec_params = pos_params + kwonly_params
 
     def dec(func=None, *args, **kw):
         na = len(args) + 1
-        extras = args + tuple(kw.get(p.name, p.default)
-                              for p in dec_params[na:]
-                              if p.default is not EMPTY)
+        remaining = pos_params[na:]
+        # Keyword arguments naming a positional parameter that was not
+        # already filled positionally become positional extras, keyword-only
+        # parameters become keyword extras, and anything else is an error:
+        # silently dropping one would make @dec(offset=5) use the default.
+        extra_kw = {}
+        for name, value in kw.items():
+            if any(p.name == name for p in kwonly_params):
+                extra_kw[name] = value
+            elif any(p.name == name for p in remaining):
+                pass  # handled by the extras tuple below
+            else:
+                raise TypeError(
+                    '%s() got an unexpected keyword argument %r'
+                    % (caller.__name__, name))
+        # Positional extras must form a prefix of the remaining parameters:
+        # an unfilled parameter may still be filled by the wrapped call, so
+        # values for later parameters are passed by name instead of being
+        # shifted into its place.
+        extras = list(args)
+        for i, p in enumerate(remaining):
+            if p.name in kw:
+                if len(extras) == len(args) + i:
+                    extras.append(kw[p.name])
+                elif p.kind is POS:
+                    extra_kw[p.name] = kw[p.name]
+                else:
+                    raise TypeError(
+                        '%s() missing a value for %r before %r'
+                        % (caller.__name__, remaining[0].name, p.name))
+            elif p.default is not EMPTY and len(extras) == len(args) + i:
+                extras.append(p.default)
+        extras = tuple(extras)
         if func is None:
-            return lambda func: decorate(func, caller, extras, kwsyntax)
+            return lambda func: decorate(
+                func, caller, extras, kwsyntax, extra_kw)
         else:
-            return decorate(func, caller, extras, kwsyntax)
+            return decorate(func, caller, extras, kwsyntax, extra_kw)
     dec.__signature__ = sig.replace(parameters=dec_params)
     dec.__name__ = caller.__name__
     dec.__doc__ = caller.__doc__
