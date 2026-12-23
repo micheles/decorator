@@ -289,6 +289,46 @@ class ExtraTestCase(unittest.TestCase):
             return method(app)
         catch_config_error(lambda app, **kw: None)(1)
 
+    def test_decorator_factory_keyword_only_extra(self):
+        @decorator
+        def add_offset(func, *args, offset=0, **kw):
+            return offset + func(*args, **kw)
+
+        @add_offset(offset=5)
+        def ten():
+            return 10
+
+        self.assertEqual(ten(), 15)
+        self.assertEqual(str(add_offset.__signature__),
+                         '(func, *, offset=0)')
+
+        @add_offset
+        def ten_again():
+            return 10
+
+        self.assertEqual(ten_again(), 10)
+
+    def test_decorator_factory_positional_only_extra(self):
+        @decorator
+        def add_scale(func, scale=1, /, *args, **kw):
+            return scale * func(*args, **kw)
+
+        @add_scale(scale=3)
+        def ten():
+            return 10
+
+        self.assertEqual(ten(), 30)
+        self.assertEqual(str(add_scale.__signature__),
+                         '(func, scale=1, /)')
+
+    def test_decorator_factory_unknown_keyword(self):
+        @decorator
+        def add_offset(func, *args, offset=0):
+            return offset + func(*args)
+
+        with self.assertRaises(TypeError):
+            add_offset(bogus=123)
+
     def test_add1(self):
         # similar to what IPython is doing in traitlets.config.application
         @decorator
