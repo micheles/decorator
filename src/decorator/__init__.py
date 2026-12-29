@@ -505,7 +505,8 @@ def dispatch_on(*dispatch_args):
         """Decorator turning a function into a generic function"""
 
         # first check the dispatch arguments
-        argset = set(getfullargspec(func).args)
+        argspec = getfullargspec(func)
+        argset = set(argspec.args)
         if not set(dispatch_args) <= argset:
             raise NameError('Unknown dispatch arguments %s' % dispatch_str)
 
@@ -583,9 +584,15 @@ def dispatch_on(*dispatch_args):
             # else call the default implementation
             return func(*args, **kw)
 
+        # The generated function must not shadow its own dispatch helper.
+        used_names = argset.union(argspec.kwonlyargs,
+                                  (argspec.varargs, argspec.varkw, func.__name__))
+        helper_name = '_f_'
+        while helper_name in used_names:
+            helper_name += '_'
         return FunctionMaker.create(
-            func, 'return _f_(%s, %%(shortsignature)s)' % dispatch_str,
-            dict(_f_=_dispatch), register=register, default=func,
+            func, 'return %s(%s, %%(shortsignature)s)' % (helper_name, dispatch_str),
+            {helper_name: _dispatch}, register=register, default=func,
             typemap=typemap, vancestors=vancestors, ancestors=ancestors,
             dispatch_info=dispatch_info, __wrapped__=func)
 
