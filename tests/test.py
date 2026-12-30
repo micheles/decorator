@@ -90,6 +90,103 @@ class GeneratorCallerTestCase(unittest.TestCase):
         self.assertEqual(caught.exception.value, 42)
 
 
+class ContextManagerDeferredTestCase(unittest.TestCase):
+    # The context must wrap the execution of the body, not just the call
+    # that creates a coroutine / generator / async generator object.
+    def make_guard(self, events):
+        @contextmanager
+        def guard(name):
+            events.append("enter " + name)
+            try:
+                yield
+            finally:
+                events.append("exit " + name)
+        return guard
+
+    def test_sync_unchanged(self):
+        events = []
+        guard = self.make_guard(events)
+
+        @guard("sync")
+        def sync_fn(x):
+            events.append("body sync")
+            return x + 1
+
+        self.assertEqual(sync_fn(1), 2)
+        self.assertEqual(events, ["enter sync", "body sync", "exit sync"])
+        self.assertEqual(str(inspect.signature(sync_fn)), "(x)")
+
+    def test_async_body_runs_inside_context(self):
+        events = []
+        guard = self.make_guard(events)
+
+        @guard("async")
+        async def async_fn(x):
+            events.append("body async")
+            return x + 2
+
+        self.assertTrue(inspect.iscoroutinefunction(async_fn))
+        coro = async_fn(1)
+        self.assertEqual(events, [])
+        self.assertEqual(asyncio.run(coro), 3)
+        self.assertEqual(events, ["enter async", "body async", "exit async"])
+        self.assertEqual(str(inspect.signature(async_fn)), "(x)")
+
+    def test_generator_body_runs_inside_context(self):
+        events = []
+        guard = self.make_guard(events)
+
+        @guard("gen")
+        def gen_fn(x):
+            events.append("body gen")
+            yield x + 3
+            return 42
+
+        self.assertTrue(inspect.isgeneratorfunction(gen_fn))
+        gen = gen_fn(1)
+        self.assertEqual(events, [])
+        self.assertEqual(next(gen), 4)
+        self.assertEqual(events, ["enter gen", "body gen"])
+        with self.assertRaises(StopIteration) as caught:
+            next(gen)
+        self.assertEqual(caught.exception.value, 42)
+        self.assertEqual(events, ["enter gen", "body gen", "exit gen"])
+        self.assertEqual(str(inspect.signature(gen_fn)), "(x)")
+
+    def test_async_generator_body_runs_inside_context(self):
+        events = []
+        guard = self.make_guard(events)
+
+        @guard("agen")
+        async def agen_fn(x):
+            events.append("body agen")
+            yield x + 4
+
+        self.assertTrue(inspect.isasyncgenfunction(agen_fn))
+
+        async def collect():
+            agen = agen_fn(1)
+            self.assertEqual(events, [])
+            return [item async for item in agen]
+
+        self.assertEqual(asyncio.run(collect()), [5])
+        self.assertEqual(events, ["enter agen", "body agen", "exit agen"])
+        self.assertEqual(str(inspect.signature(agen_fn)), "(x)")
+
+    def test_async_exception_still_exits_context(self):
+        events = []
+        guard = self.make_guard(events)
+
+        @guard("async")
+        async def boom():
+            events.append("body async")
+            raise ValueError("boom")
+
+        with self.assertRaises(ValueError):
+            asyncio.run(boom())
+        self.assertEqual(events, ["enter async", "body async", "exit async"])
+
+
 class DocumentationTestCase(unittest.TestCase):
     def test(self):
         err = doctest.testmod(doc)[0]
