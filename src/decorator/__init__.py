@@ -41,7 +41,8 @@ import functools
 import copy
 from contextlib import _GeneratorContextManager
 from collections import namedtuple
-from inspect import Parameter, iscoroutinefunction, isgeneratorfunction
+from inspect import (Parameter, isasyncgenfunction, iscoroutinefunction,
+                     isgeneratorfunction)
 from typing import Any, Callable, Dict, List, Optional
 try:
     import annotationlib  # in Python 3.14+
@@ -321,7 +322,14 @@ def decorate(func, caller, extras=(), kwsyntax=False):
         func.__dict__ = func.__dict__.copy()
         func = functools.update_wrapper(func, func.func)
     fun: Callable[..., Any]
-    if iscoroutinefunction(caller):
+    if isasyncgenfunction(caller):
+        async def async_gen_fun(*args, **kw):
+            if not kwsyntax:
+                args, kw = fix(args, kw, sig)
+            async for item in caller(func, *(extras + args), **kw):
+                yield item
+        fun = async_gen_fun
+    elif iscoroutinefunction(caller):
         async def async_fun(*args, **kw):
             if not kwsyntax:
                 args, kw = fix(args, kw, sig)
@@ -425,9 +433,28 @@ class ContextManager(_GeneratorContextManager):
         _GeneratorContextManager.__init__(self, g, a, k)
 
     def __call__(self, func):
-        def caller(f, *a, **k):
-            with self.__class__(self.func, *self.args, **self.kwds):
-                return f(*a, **k)
+        # The context must stay open while the decorated body runs.  For
+        # coroutine, generator and async generator functions the body does
+        # not run at call time, so a plain synchronous caller would enter
+        # and exit the context before the first line of the body executes
+        # (and would also hide the kind of the decorated function).
+        if isasyncgenfunction(func):
+            async def caller(f, *a, **k):
+                with self.__class__(self.func, *self.args, **self.kwds):
+                    async for item in f(*a, **k):
+                        yield item
+        elif iscoroutinefunction(func):
+            async def caller(f, *a, **k):
+                with self.__class__(self.func, *self.args, **self.kwds):
+                    return await f(*a, **k)
+        elif isgeneratorfunction(func):
+            def caller(f, *a, **k):
+                with self.__class__(self.func, *self.args, **self.kwds):
+                    return (yield from f(*a, **k))
+        else:
+            def caller(f, *a, **k):
+                with self.__class__(self.func, *self.args, **self.kwds):
+                    return f(*a, **k)
         return decorate(func, caller)
 
 
