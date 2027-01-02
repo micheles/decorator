@@ -14,6 +14,37 @@ their kind, as in the standard library of Python 3.15. Before, the context
 was entered and exited by the call, before running the body (contributed by
 the GitHub user nxn3232-svg).
 
+`dispatch_on` now accepts keyword-only parameters as dispatch arguments
+(contributed by the GitHub user Ekko82).
+
+Made the lookup of the implementations in `dispatch_on` faster (contributed
+by the GitHub user g4lb).
+
+Fixed `dispatch_on` raising a `RuntimeError` when called with an `object()`
+instance if there is an implementation registered for one of its virtual
+ancestors, like `Hashable`: now the default implementation is called
+(contributed by the GitHub user marco8154).
+
+Fixed generic functions raising a `TypeError` when called with a keyword
+argument named `dispatch_args` (contributed by Rajatendu Dey), or when the
+function itself or one of its parameters is named `_f_` (contributed by the
+GitHub user jinshanshan1237).
+
+Fixed the decoration of callable instances without `__name__` and
+`__qualname__`, which was raising an `AttributeError`: now the names of their
+class are used (contributed by the GitHub user JohnAdib).
+
+Decorating a `functools.partial` of an already decorated function now
+preserves the signature of the partial, instead of showing the arguments
+already bound (contributed by the GitHub user wissaaamm).
+
+`FunctionMaker.create` now preserves the annotations when the signature is
+given as a string (contributed by the GitHub user dineshjingar2001).
+
+`decoratorx` and `FunctionMaker` now raise a clear `NameError` for functions
+with a keyword-only argument using one of the reserved names `_func_` and
+`_call_` (contributed by the GitHub user skylersemailaddress-debug).
+
 ## 5.3.2 (2026-11-21)
 
 Added official support for Python 3.15.
