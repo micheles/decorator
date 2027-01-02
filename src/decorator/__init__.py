@@ -216,7 +216,8 @@ class FunctionMaker:
         func.__dict__ = getattr(self, 'dict', {})
         func.__defaults__ = self.defaults
         func.__kwdefaults__ = self.kwonlydefaults or None
-        func.__annotations__ = getattr(self, 'annotations', None)
+        if hasattr(self, 'annotations'):
+            func.__annotations__ = self.annotations
         if getattr(self, '_annotate', None) is not None:
             func.__annotate__ = self._annotate
         try:
