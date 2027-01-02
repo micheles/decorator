@@ -508,6 +508,11 @@ and less magic; however once this feature entered in decorators of
 the Python standard library (I am referring to the [dataclass decorator](
 https://www.python.org/dev/peps/pep-0557/)) I finally gave up.
 
+Notice also that the parameters must be listed *before* ``*args``: keyword-only
+and positional-only parameters of the caller cannot be set from the decorator
+factory. Passing to the factory a keyword argument which is not one of its
+parameters raises a ``TypeError``.
+
 The example below shows how it works in practice. The goal is to
 convert a function relying on a blocking resource into a function
 returning a "busy" message if the resource is not available.

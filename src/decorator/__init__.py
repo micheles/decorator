@@ -216,7 +216,8 @@ class FunctionMaker:
         func.__dict__ = getattr(self, 'dict', {})
         func.__defaults__ = self.defaults
         func.__kwdefaults__ = self.kwonlydefaults or None
-        func.__annotations__ = getattr(self, 'annotations', None)
+        if hasattr(self, 'annotations'):
+            func.__annotations__ = self.annotations
         if getattr(self, '_annotate', None) is not None:
             func.__annotate__ = self._annotate
         try:
@@ -238,8 +239,10 @@ class FunctionMaker:
         if mo is None:
             raise SyntaxError('not a valid function template\n%s' % src)
         name = mo.group(1)  # extract the function name
-        names = set([name] + [arg.strip(' *') for arg in
-                              self.shortsignature.split(',')])
+        # keyword-only arguments appear in the shortsignature as "name=name":
+        # split on "=" to compare the bare name with the reserved names below
+        names = set([name] + [arg.strip(' *').split('=')[0].strip(' *')
+                              for arg in self.shortsignature.split(',')])
         for n in names:
             if n in ('_func_', '_call_'):
                 raise NameError('{} is overridden in\n{}'.format(n, src))
@@ -320,6 +323,7 @@ def decorate(func, caller, extras=(), kwsyntax=False):
         func = copy.copy(func)
         func.__dict__ = func.__dict__.copy()
         func = functools.update_wrapper(func, func.func)
+        func.__dict__['__signature__'] = sig
     fun: Callable[..., Any]
     if iscoroutinefunction(caller):
         async def async_fun(*args, **kw):
@@ -342,7 +346,7 @@ def decorate(func, caller, extras=(), kwsyntax=False):
 
     fun.__doc__ = func.__doc__
     fun.__signature__ = sig
-    fun.__qualname__ = func.__qualname__
+    fun.__qualname__ = getattr(func, '__qualname__', type(func).__qualname__)
     # builtin functions like defaultdict.__setitem__ lack many attributes
     try:
         fun.__defaults__ = func.__defaults__
@@ -360,10 +364,7 @@ def decorate(func, caller, extras=(), kwsyntax=False):
         fun.__module__ = func.__module__
     except AttributeError:
         pass
-    try:
-        fun.__name__ = func.__name__
-    except AttributeError:  # happens with old versions of numpy.vectorize
-        func.__name__ == 'noname'
+    fun.__name__ = getattr(func, '__name__', type(func).__name__)
     try:
         fun.__dict__.update(func.__dict__)
     except AttributeError:
@@ -400,6 +401,12 @@ def decorator(caller, _func=None, kwsyntax=False):
 
     def dec(func=None, *args, **kw):
         na = len(args) + 1
+        allowed = {p.name for p in dec_params[na:] if p.default is not EMPTY}
+        for name in kw:
+            if name not in allowed:  # would be silently ignored
+                raise TypeError(
+                    '%s() got an unexpected keyword argument %r'
+                    % (dec.__name__, name))
         extras = args + tuple(kw.get(p.name, p.default)
                               for p in dec_params[na:]
                               if p.default is not EMPTY)
@@ -505,7 +512,9 @@ def dispatch_on(*dispatch_args):
         """Decorator turning a function into a generic function"""
 
         # first check the dispatch arguments
-        argset = set(getfullargspec(func).args)
+        argspec = getfullargspec(func)
+        argset = set(argspec.args + argspec.kwonlyargs)
+        kwonly_dispatch_args = set(dispatch_args).intersection(argspec.kwonlyargs)
         if not set(dispatch_args) <= argset:
             raise NameError('Unknown dispatch arguments %s' % dispatch_str)
 
@@ -531,7 +540,12 @@ def dispatch_on(*dispatch_args):
             lists = []
             for t, vas in zip(types, vancestors(*types)):
                 n_vas = len(vas)
-                if n_vas > 1:
+                if t is object:
+                    # object instances use the default implementation:
+                    # object comes first in its own MRO, so it cannot have
+                    # a virtual ancestor like Hashable after it
+                    mro = [object]
+                elif n_vas > 1:
                     raise RuntimeError(
                         'Ambiguous dispatch for {}: {}'.format(t, vas))
                 elif n_vas == 1:
@@ -550,7 +564,10 @@ def dispatch_on(*dispatch_args):
             check(types)
 
             def dec(f):
-                check(getfullargspec(f).args, operator.lt, ' in ' + f.__name__)
+                argspec = getfullargspec(f)
+                check(argspec.args + [arg for arg in argspec.kwonlyargs
+                                      if arg in kwonly_dispatch_args],
+                      operator.lt, ' in ' + f.__name__)
                 typemap[types] = f
                 return f
             return dec
@@ -565,7 +582,7 @@ def dispatch_on(*dispatch_args):
                 lst.append(tuple(a.__name__ for a in ancs))
             return lst
 
-        def _dispatch(dispatch_args, *args, **kw):
+        def _dispatch(dispatch_args, /, *args, **kw):
             types = tuple(map(type, dispatch_args))
             f = typemap.get(types)  # fast path
             if f is not None:
