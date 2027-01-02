@@ -206,6 +206,19 @@ class ExtraTestCase(unittest.TestCase):
         self.assertEqual(f.__annotations__, {'return': int})
         self.assertEqual(str(inspect.signature(f)), '(a) -> int')
 
+    def test_decoratorx_reserved_keyword_only_names(self):
+        # _func_ and _call_ are used internally by the generated function
+        def f1(*, _func_=None):
+            pass
+
+        def f2(*, _call_=None):
+            pass
+
+        for func in (f1, f2):
+            with self.subTest(func=func.__name__):
+                with self.assertRaisesRegex(NameError, 'is overridden in'):
+                    decoratorx(lambda f, *a, **k: f(*a, **k))(func)
+
     def test_decoratorx_positional_only_parameters(self):
         @decoratorx
         def identity(func, *args, **kwargs):
