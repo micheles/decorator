@@ -342,7 +342,7 @@ def decorate(func, caller, extras=(), kwsyntax=False):
 
     fun.__doc__ = func.__doc__
     fun.__signature__ = sig
-    fun.__qualname__ = func.__qualname__
+    fun.__qualname__ = getattr(func, '__qualname__', type(func).__qualname__)
     # builtin functions like defaultdict.__setitem__ lack many attributes
     try:
         fun.__defaults__ = func.__defaults__
@@ -360,10 +360,7 @@ def decorate(func, caller, extras=(), kwsyntax=False):
         fun.__module__ = func.__module__
     except AttributeError:
         pass
-    try:
-        fun.__name__ = func.__name__
-    except AttributeError:  # happens with old versions of numpy.vectorize
-        func.__name__ == 'noname'
+    fun.__name__ = getattr(func, '__name__', type(func).__name__)
     try:
         fun.__dict__.update(func.__dict__)
     except AttributeError:
