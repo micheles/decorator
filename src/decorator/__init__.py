@@ -320,8 +320,12 @@ def _make_fun(func, caller, extras, kwsyntax, sig):
         async def async_gen_fun(*args, **kw):
             if not kwsyntax:
                 args, kw = fix(args, kw, sig)
-            async for item in caller(func, *(extras + args), **kw):
-                yield item
+            agen = caller(func, *(extras + args), **kw)
+            try:
+                async for item in agen:
+                    yield item
+            finally:
+                await agen.aclose()
         fun = async_gen_fun
     elif iscoroutinefunction(caller):
         async def async_fun(*args, **kw):
@@ -456,8 +460,12 @@ class ContextManager(_GeneratorContextManager):
         if isasyncgenfunction(func):
             async def async_gen_caller(f, *a, **k):
                 with self.__class__(self.func, *self.args, **self.kwds):
-                    async for item in f(*a, **k):
-                        yield item
+                    agen = f(*a, **k)
+                    try:
+                        async for item in agen:
+                            yield item
+                    finally:
+                        await agen.aclose()
             caller: Callable[..., Any] = async_gen_caller
         elif iscoroutinefunction(func):
             async def async_caller(f, *a, **k):

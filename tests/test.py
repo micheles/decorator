@@ -173,6 +173,35 @@ class ContextManagerDeferredTestCase(unittest.TestCase):
         self.assertEqual(events, ["enter agen", "body agen", "exit agen"])
         self.assertEqual(str(inspect.signature(agen_fn)), "(x)")
 
+    def test_async_generator_early_aclose_exits_context_last(self):
+        events = []
+
+        @contextmanager
+        def guard():
+            events.append("enter")
+            try:
+                yield
+            finally:
+                events.append("exit")
+
+        @guard()
+        async def agen_fn():
+            try:
+                yield 1
+                yield 2
+            finally:
+                events.append("cleanup")
+
+        async def main():
+            agen = agen_fn()
+            self.assertEqual(await agen.__anext__(), 1)
+            await agen.aclose()
+            events.append("after aclose")
+
+        asyncio.run(main())
+        self.assertEqual(
+            events, ["enter", "cleanup", "exit", "after aclose"])
+
     def test_async_exception_still_exits_context(self):
         events = []
         guard = self.make_guard(events)

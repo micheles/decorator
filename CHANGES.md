@@ -3,6 +3,12 @@ HISTORY
 
 ## Unreleased
 
+When a function decorated with ``decorator.contextmanager`` is a coroutine,
+generator or async generator function, the context is now entered when the
+body starts running and not when the function is called, so it stays open
+while the body runs. Values sent with ``asend``/``athrow`` are not forwarded
+to the decorated async generator (the same limitation as in Python 3.15).
+
 Decorator factories now raise a `TypeError` when they receive a keyword
 argument that they cannot use (misspelled, keyword-only, positional-only,
 without a default or already passed positionally) instead of silently
