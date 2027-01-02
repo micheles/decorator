@@ -8,6 +8,12 @@ argument that they cannot use (misspelled, keyword-only, positional-only,
 without a default or already passed positionally) instead of silently
 ignoring it. Reported by the GitHub user joy670.
 
+Coroutines, generators and async generators decorated with a
+`decorator.contextmanager` now run their body inside the context and keep
+their kind, as in the standard library of Python 3.15. Before, the context
+was entered and exited by the call, before running the body (contributed by
+the GitHub user nxn3232-svg).
+
 ## 5.3.2 (2026-11-21)
 
 Added official support for Python 3.15.
