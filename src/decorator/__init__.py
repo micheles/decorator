@@ -239,6 +239,8 @@ class FunctionMaker:
         if mo is None:
             raise SyntaxError('not a valid function template\n%s' % src)
         name = mo.group(1)  # extract the function name
+        # keyword-only arguments appear in the shortsignature as "name=name":
+        # split on "=" to compare the bare name with the reserved names below
         names = set([name] + [arg.strip(' *').split('=')[0].strip(' *')
                               for arg in self.shortsignature.split(',')])
         for n in names:
