@@ -334,8 +334,8 @@ class ExtraTestCase(unittest.TestCase):
             return offset + func(*args, **kw)
 
         self.assertEqual(add(offset=5)(lambda: 10)(), 15)
-        with self.assertRaisesRegex(TypeError, r"add\(\).*'ofset'"):
-            add(ofset=5)  # misspelled
+        with self.assertRaisesRegex(TypeError, r"add\(\).*'unknown'"):
+            add(unknown=5)
         with self.assertRaisesRegex(TypeError, r"add\(\).*'offset'"):
             add(None, 5, offset=6)  # already passed positionally
 
