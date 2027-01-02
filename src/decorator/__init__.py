@@ -39,9 +39,11 @@ import operator
 import itertools
 import functools
 import copy
+import types
 from contextlib import _GeneratorContextManager
 from collections import namedtuple
-from inspect import Parameter, iscoroutinefunction, isgeneratorfunction
+from inspect import (Parameter, isasyncgenfunction, iscoroutinefunction,
+                     isgeneratorfunction)
 from typing import Any, Callable, Dict, List, Optional
 try:
     import annotationlib  # in Python 3.14+
@@ -319,11 +321,7 @@ def decorate(func, caller, extras=(), kwsyntax=False):
     does. By default kwsyntax is False and the the arguments are untouched.
     """
     sig = inspect_sig(func)
-    if isinstance(func, functools.partial):
-        func = copy.copy(func)
-        func.__dict__ = func.__dict__.copy()
-        func = functools.update_wrapper(func, func.func)
-        func.__dict__['__signature__'] = sig
+    func = _named_partial(func, sig)
     fun: Callable[..., Any]
     if iscoroutinefunction(caller):
         async def async_fun(*args, **kw):
@@ -343,7 +341,21 @@ def decorate(func, caller, extras=(), kwsyntax=False):
                 args, kw = fix(args, kw, sig)
             return caller(func, *(extras + args), **kw)
         fun = sync_fun
+    return _copy_metadata(func, fun, sig)
 
+
+def _named_partial(func, sig):
+    # Give to a copy of a partial object the metadata of the inner function
+    if isinstance(func, functools.partial):
+        func = copy.copy(func)
+        func.__dict__ = func.__dict__.copy()
+        func = functools.update_wrapper(func, func.func)
+        func.__dict__['__signature__'] = sig
+    return func
+
+
+def _copy_metadata(func, fun, sig):
+    # Copy the metadata from the original function to the decorated function
     fun.__doc__ = func.__doc__
     fun.__signature__ = sig
     fun.__qualname__ = getattr(func, '__qualname__', type(func).__qualname__)
@@ -427,15 +439,77 @@ def decorator(caller, _func=None, kwsyntax=False):
 # ####################### contextmanager ####################### #
 
 
+def _isiterablecoroutine(func):
+    # True for the generators decorated with types.coroutine
+    code = getattr(func, '__code__', None)
+    return bool(code and code.co_flags & inspect.CO_ITERABLE_COROUTINE)
+
+
+def _is_kind(predicate, func):
+    # Apply the predicate to functions, partials and callable instances
+    while isinstance(func, functools.partial):
+        func = func.func
+    return predicate(func) or predicate(getattr(type(func), '__call__', None))
+
+
 class ContextManager(_GeneratorContextManager):
     def __init__(self, g, *a, **k):
         _GeneratorContextManager.__init__(self, g, a, k)
 
+    def _new(self):
+        # a generator context manager can be used only once
+        return self.__class__(self.func, *self.args, **self.kwds)
+
     def __call__(self, func):
+        # Coroutines and generators run their body after the call, so the
+        # context must be managed by a caller of the same kind
+        if _is_kind(isasyncgenfunction, func):
+            return self._decorate_asyncgen(func)
+        elif _is_kind(iscoroutinefunction, func):
+            async def async_caller(f, *a, **k):
+                with self._new():
+                    return await f(*a, **k)
+            return decorate(func, async_caller)
+        elif _is_kind(isgeneratorfunction, func):
+            def gen_caller(f, *a, **k):
+                with self._new():
+                    return (yield from f(*a, **k))
+            fun = decorate(func, gen_caller)
+            if _is_kind(_isiterablecoroutine, func):
+                fun = types.coroutine(fun)  # keep it awaitable
+            return fun
+
         def caller(f, *a, **k):
-            with self.__class__(self.func, *self.args, **self.kwds):
+            with self._new():
                 return f(*a, **k)
         return decorate(func, caller)
+
+    def _decorate_asyncgen(self, func):
+        sig = inspect_sig(func)
+        func = _named_partial(func, sig)
+
+        async def fun(*args, **kw):
+            args, kw = fix(args, kw, sig)
+            with self._new():
+                # there is no "yield from" for async generators, so values
+                # and exceptions must be forwarded to the body by hand
+                agen = func(*args, **kw)
+                try:
+                    item = await agen.__anext__()
+                    while True:
+                        try:
+                            value = yield item
+                        except GeneratorExit:
+                            raise
+                        except BaseException as exc:
+                            item = await agen.athrow(exc)
+                        else:
+                            item = await agen.asend(value)  # codespell:ignore asend
+                except StopAsyncIteration:
+                    pass
+                finally:  # clean up the body before exiting the context
+                    await agen.aclose()
+        return _copy_metadata(func, fun, sig)
 
 
 _contextmanager = decorator(ContextManager)

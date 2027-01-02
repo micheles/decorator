@@ -669,6 +669,13 @@ instances of ``ContextManager``, a subclass of the standard library's
 an improved ``__call__`` method, which acts as a signature-preserving
 decorator.
 
+Coroutines, generators and async generators can be decorated too: the
+context is entered when their body starts running and exited when it ends,
+so it stays active across every ``await`` and ``yield``. This means that a
+generator which is not exhausted keeps the context open until it is closed,
+and that holding a blocking resource like a ``threading.Lock`` in a coroutine
+can block the whole event loop.
+
 ## The ``FunctionMaker`` class
 
 The ``decorator`` module also provides a ``FunctionMaker`` class, which
