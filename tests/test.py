@@ -412,6 +412,41 @@ singledispatch = dispatch_on('obj')
 
 
 class TestSingleDispatch(unittest.TestCase):
+    def test_dispatch_helper_name_collides_with_parameters(self):
+        def positional(obj, _f_, /):
+            return obj, _f_
+
+        def keyword_only(obj, *, _f_):
+            return obj, _f_
+
+        def variadic(obj, *_f_):
+            return obj, _f_
+
+        def keyword_variadic(obj, **_f_):
+            return obj, _f_
+
+        for original, args, kwargs, expected in (
+                (positional, ('x', 2), {}, ('x', 2)),
+                (keyword_only, ('x',), {'_f_': 2}, ('x', 2)),
+                (variadic, ('x', 2, 3), {}, ('x', (2, 3))),
+                (keyword_variadic, ('x',), {'key': 2}, ('x', {'key': 2}))):
+            with self.subTest(original=original.__name__):
+                g = singledispatch(original)
+                self.assertEqual(inspect.signature(g), inspect.signature(original))
+                self.assertEqual(g(*args, **kwargs), expected)
+
+    def test_dispatch_helper_name_collides_with_function_name(self):
+        @singledispatch
+        def _f_(obj, _f__):
+            return 'base', obj, _f__
+
+        @_f_.register(int)
+        def g_int(obj, _f__):
+            return 'int', obj, _f__
+
+        self.assertEqual(_f_('x', 2), ('base', 'x', 2))
+        self.assertEqual(_f_(1, 2), ('int', 1, 2))
+
     def test_positional_dispatch_rejects_keyword_only_implementation(self):
         @singledispatch
         def render(obj):
