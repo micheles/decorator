@@ -311,20 +311,10 @@ def fix(args, kwargs, sig):
     return ba.args, ba.kwargs
 
 
-def decorate(func, caller, extras=(), kwsyntax=False):
-    """
-    Decorates a function/generator/coroutine using a caller.
-    If kwsyntax is True calling the decorated functions with keyword
-    syntax will pass the named arguments inside the ``kw`` dictionary,
-    even if such argument are positional, similarly to what functools.wraps
-    does. By default kwsyntax is False and the the arguments are untouched.
-    """
-    sig = inspect_sig(func)
-    if isinstance(func, functools.partial):
-        func = copy.copy(func)
-        func.__dict__ = func.__dict__.copy()
-        func = functools.update_wrapper(func, func.func)
-        func.__dict__['__signature__'] = sig
+def _make_fun(func, caller, extras, kwsyntax, sig):
+    # Build a wrapper of the same kind (sync / coroutine / generator /
+    # async generator) as the caller, so that decorate() itself stays
+    # within the project's complexity budget.
     fun: Callable[..., Any]
     if isasyncgenfunction(caller):
         async def async_gen_fun(*args, **kw):
@@ -351,6 +341,24 @@ def decorate(func, caller, extras=(), kwsyntax=False):
                 args, kw = fix(args, kw, sig)
             return caller(func, *(extras + args), **kw)
         fun = sync_fun
+    return fun
+
+
+def decorate(func, caller, extras=(), kwsyntax=False):
+    """
+    Decorates a function/generator/coroutine using a caller.
+    If kwsyntax is True calling the decorated functions with keyword
+    syntax will pass the named arguments inside the ``kw`` dictionary,
+    even if such argument are positional, similarly to what functools.wraps
+    does. By default kwsyntax is False and the the arguments are untouched.
+    """
+    sig = inspect_sig(func)
+    if isinstance(func, functools.partial):
+        func = copy.copy(func)
+        func.__dict__ = func.__dict__.copy()
+        func = functools.update_wrapper(func, func.func)
+        func.__dict__['__signature__'] = sig
+    fun = _make_fun(func, caller, extras, kwsyntax, sig)
 
     fun.__doc__ = func.__doc__
     fun.__signature__ = sig
@@ -446,22 +454,26 @@ class ContextManager(_GeneratorContextManager):
         # and exit the context before the first line of the body executes
         # (and would also hide the kind of the decorated function).
         if isasyncgenfunction(func):
-            async def caller(f, *a, **k):
+            async def async_gen_caller(f, *a, **k):
                 with self.__class__(self.func, *self.args, **self.kwds):
                     async for item in f(*a, **k):
                         yield item
+            caller: Callable[..., Any] = async_gen_caller
         elif iscoroutinefunction(func):
-            async def caller(f, *a, **k):
+            async def async_caller(f, *a, **k):
                 with self.__class__(self.func, *self.args, **self.kwds):
                     return await f(*a, **k)
+            caller = async_caller
         elif isgeneratorfunction(func):
-            def caller(f, *a, **k):
+            def gen_caller(f, *a, **k):
                 with self.__class__(self.func, *self.args, **self.kwds):
                     return (yield from f(*a, **k))
+            caller = gen_caller
         else:
-            def caller(f, *a, **k):
+            def sync_caller(f, *a, **k):
                 with self.__class__(self.func, *self.args, **self.kwds):
                     return f(*a, **k)
+            caller = sync_caller
         return decorate(func, caller)
 
 
