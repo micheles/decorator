@@ -156,6 +156,26 @@ class ExtraTestCase(unittest.TestCase):
     def test_qualname(self):
         self.assertEqual(doc.operation1.__qualname__, 'operation1')
 
+    def test_callable_instance(self):
+        class Lookup:
+            __slots__ = ()
+
+            def __call__(self, index, *, offset=1):
+                return index + offset
+
+        @decorator
+        def identity(func, *args, **kwargs):
+            return func(*args, **kwargs)
+
+        lookup = Lookup()
+        wrapped = identity(lookup)
+        self.assertEqual(wrapped(2), 3)
+        self.assertEqual(wrapped(2, offset=5), 7)
+        self.assertEqual(inspect.signature(wrapped), inspect.signature(lookup))
+        self.assertEqual(wrapped.__name__, Lookup.__name__)
+        self.assertEqual(wrapped.__qualname__, Lookup.__qualname__)
+        self.assertIs(wrapped.__wrapped__, lookup)
+
     def test_signature(self):
         sig = inspect.signature(doc.f1)
         self.assertEqual(str(sig), '(x)')
@@ -170,12 +190,34 @@ class ExtraTestCase(unittest.TestCase):
             'add2(a: int, b: int)', 'return add(a, b)',
             evaldict={'add': add})
         self.assertEqual(add2(6, 8), 14)
+        self.assertEqual(add2.__annotations__, {'a': int, 'b': int})
 
         # a signature string with a return annotation must not raise
         add3 = FunctionMaker.create(
             'add3(a: int, b: int) -> int', 'return add(a, b)',
             evaldict={'add': add})
         self.assertEqual(add3(6, 8), 14)
+        self.assertEqual(
+            add3.__annotations__, {'a': int, 'b': int, 'return': int})
+        self.assertEqual(str(inspect.signature(add3)), '(a: int, b: int) -> int')
+
+        # return annotation without parameter annotations is also preserved
+        f = FunctionMaker.create('f(a) -> int', 'return a', {})
+        self.assertEqual(f.__annotations__, {'return': int})
+        self.assertEqual(str(inspect.signature(f)), '(a) -> int')
+
+    def test_decoratorx_reserved_keyword_only_names(self):
+        # _func_ and _call_ are used internally by the generated function
+        def f1(*, _func_=None):
+            pass
+
+        def f2(*, _call_=None):
+            pass
+
+        for func in (f1, f2):
+            with self.subTest(func=func.__name__):
+                with self.assertRaisesRegex(NameError, 'is overridden in'):
+                    decoratorx(lambda f, *a, **k: f(*a, **k))(func)
 
     def test_decoratorx_positional_only_parameters(self):
         @decoratorx
@@ -238,6 +280,16 @@ class ExtraTestCase(unittest.TestCase):
         self.assertEqual(generic(1), 4)
         self.assertEqual(generic('x'), 'xxx')
 
+    def test_dispatch_on_keeps_dispatch_args_keyword(self):
+        # a keyword named like the wrapper's internal parameter must reach
+        # the wrapped function through **kwargs
+        def original(dispatch_args, /, **kwargs):
+            return dispatch_args, kwargs
+
+        generic = dispatch_on('dispatch_args')(original)
+        self.assertEqual(generic(1, dispatch_args=2),
+                         original(1, dispatch_args=2))
+
     def test_unique_filenames(self):
         @decorator
         def d1(f, *args, **kwargs):
@@ -288,6 +340,37 @@ class ExtraTestCase(unittest.TestCase):
         def catch_config_error(method, app, *args, **kwargs):
             return method(app)
         catch_config_error(lambda app, **kw: None)(1)
+
+    def test_decorator_factory_unexpected_keyword(self):
+        @decorator
+        def add(func, offset=0, *args, **kw):
+            return offset + func(*args, **kw)
+
+        self.assertEqual(add(offset=5)(lambda: 10)(), 15)
+        with self.assertRaisesRegex(TypeError, r"add\(\).*'unknown'"):
+            add(unknown=5)
+        with self.assertRaisesRegex(TypeError, r"add\(\).*'offset'"):
+            add(None, 5, offset=6)  # already passed positionally
+
+    def test_decorator_factory_keyword_only(self):
+        @decorator
+        def add(func, *args, offset=1, **kw):
+            return offset + func(*args, **kw)
+
+        # the default can be used, but not changed from the factory
+        self.assertEqual(add(lambda: 10)(), 11)
+        self.assertEqual(add()(lambda: 10)(), 11)
+        with self.assertRaisesRegex(TypeError, r"add\(\).*'offset'"):
+            add(offset=5)
+
+    def test_decorator_factory_no_default(self):
+        @decorator
+        def call(func, a, *args):
+            return func(a, *args)
+
+        self.assertEqual(call(lambda a: a)(1), 1)
+        with self.assertRaisesRegex(TypeError, r"call\(\).*'a'"):
+            call(a=5)
 
     def test_add1(self):
         # similar to what IPython is doing in traitlets.config.application
@@ -364,6 +447,69 @@ class TestSingleDispatch(unittest.TestCase):
         self.assertEqual(_f_('x', 2), ('base', 'x', 2))
         self.assertEqual(_f_(1, 2), ('int', 1, 2))
 
+    def test_positional_dispatch_rejects_keyword_only_implementation(self):
+        @singledispatch
+        def render(obj):
+            return obj
+
+        def render_int(*, obj):
+            return obj
+
+        with self.assertRaises(TypeError):
+            render.register(int)(render_int)
+
+    def test_keyword_only_dispatch(self):
+        @dispatch_on('value')
+        def render(label, *, value):
+            return 'default', label, value
+
+        @render.register(int)
+        def render_int(label, *, value):
+            return 'int', label, value
+
+        self.assertEqual(render('example', value=2), ('int', 'example', 2))
+        self.assertEqual(render('example', value='text'),
+                         ('default', 'example', 'text'))
+        self.assertEqual(inspect.signature(render),
+                         inspect.signature(render.default))
+        with self.assertRaises(TypeError):
+            render('example', 2)
+
+    def test_only_keyword_dispatch_with_default(self):
+        @dispatch_on('value')
+        def render(*, value=0):
+            return 'default', value
+
+        @render.register(int)
+        def render_int(*, value):
+            return 'int', value
+
+        self.assertEqual(render(), ('int', 0))
+        self.assertEqual(render(value=2), ('int', 2))
+        self.assertEqual(render(value='text'), ('default', 'text'))
+        self.assertEqual(inspect.signature(render),
+                         inspect.signature(render.default))
+        with self.assertRaises(NameError):
+            dispatch_on('missing')(render.default)
+        with self.assertRaises(TypeError):
+            render.register(int)(lambda: None)
+
+    def test_multiple_dispatch_with_keyword_only_argument(self):
+        @dispatch_on('left', 'right')
+        def render(left, *, right='text'):
+            return 'default', left, right
+
+        @render.register(int, str)
+        def render_int_str(left, *, right):
+            return 'int-str', left, right
+
+        self.assertEqual(render(2, right='word'), ('int-str', 2, 'word'))
+        self.assertEqual(render(left=2, right='word'), ('int-str', 2, 'word'))
+        self.assertEqual(render(2), ('int-str', 2, 'text'))
+        self.assertEqual(render(2, right=3), ('default', 2, 3))
+        self.assertEqual(inspect.signature(render),
+                         inspect.signature(render.default))
+
     def test_object_uses_default(self):
         @singledispatch
         def g(obj):
@@ -385,6 +531,34 @@ class TestSingleDispatch(unittest.TestCase):
         self.assertEqual(g(object(), 1), "base")
         self.assertEqual(g(1, object()), "base")
         self.assertEqual(g(object(), object()), "base")
+
+    def test_object_with_virtual_ancestor_uses_default(self):
+        # object() is Hashable, but object cannot be linearized before
+        # Hashable: object instances must use the default implementation
+        @singledispatch
+        def g(obj):
+            return "base"
+
+        @g.register(c.Hashable)
+        def g_hashable(obj):
+            return "hashable"
+
+        self.assertEqual(g(object()), "base")
+        self.assertEqual(g(1), "hashable")
+        self.assertEqual(g.dispatch_info(object), [])
+
+        @dispatch_on('left', 'right')
+        def h(left, right):
+            return "base"
+
+        @h.register(c.Hashable, int)
+        def h_hashable_int(left, right):
+            return "hashable, int"
+
+        self.assertEqual(h(object(), 1), "base")
+        self.assertEqual(h(1, object()), "base")
+        self.assertEqual(h(object(), object()), "base")
+        self.assertEqual(h(1, 1), "hashable, int")
 
     def test_virtual_ancestor_of_final_types(self):
         # see https://github.com/micheles/decorator/issues/198
@@ -807,6 +981,21 @@ class PartialTestCase(unittest.TestCase):
         self.assertEqual(inspect.signature(second), signature)
         self.assertEqual(first("y"), '<before>xy<after>')
         self.assertEqual(second("z"), '<before>xz<after>')
+
+    def test_partial_of_decorated_function_keeps_bound_signature(self):
+        @partial_before_after
+        def origin_func(x, y):
+            return x + y
+
+        original = functools.partial(origin_func, "x")
+        signature = inspect.signature(original)
+        wrapped = partial_before_after(original)
+
+        self.assertEqual(tuple(signature.parameters), ('y',))
+        self.assertEqual(inspect.signature(wrapped), signature)
+        self.assertEqual(inspect.signature(wrapped.__wrapped__), signature)
+        self.assertEqual(inspect.signature(original), signature)
+        self.assertEqual(wrapped("y"), '<before><before>xy<after><after>')
 
 
 class FunctionMakerAnnotationsTestCase(unittest.TestCase):

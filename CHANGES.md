@@ -1,6 +1,13 @@
 HISTORY
 --------
 
+## Unreleased
+
+Decorator factories now raise a `TypeError` when they receive a keyword
+argument that they cannot use (misspelled, keyword-only, positional-only,
+without a default or already passed positionally) instead of silently
+ignoring it. Reported by the GitHub user joy670.
+
 ## 5.3.2 (2026-11-21)
 
 Added official support for Python 3.15.
