@@ -328,6 +328,37 @@ class ExtraTestCase(unittest.TestCase):
             return method(app)
         catch_config_error(lambda app, **kw: None)(1)
 
+    def test_decorator_factory_unexpected_keyword(self):
+        @decorator
+        def add(func, offset=0, *args, **kw):
+            return offset + func(*args, **kw)
+
+        self.assertEqual(add(offset=5)(lambda: 10)(), 15)
+        with self.assertRaisesRegex(TypeError, r"add\(\).*'ofset'"):
+            add(ofset=5)  # misspelled
+        with self.assertRaisesRegex(TypeError, r"add\(\).*'offset'"):
+            add(None, 5, offset=6)  # already passed positionally
+
+    def test_decorator_factory_keyword_only(self):
+        @decorator
+        def add(func, *args, offset=1, **kw):
+            return offset + func(*args, **kw)
+
+        # the default can be used, but not changed from the factory
+        self.assertEqual(add(lambda: 10)(), 11)
+        self.assertEqual(add()(lambda: 10)(), 11)
+        with self.assertRaisesRegex(TypeError, r"add\(\).*'offset'"):
+            add(offset=5)
+
+    def test_decorator_factory_no_default(self):
+        @decorator
+        def call(func, a, *args):
+            return func(a, *args)
+
+        self.assertEqual(call(lambda a: a)(1), 1)
+        with self.assertRaisesRegex(TypeError, r"call\(\).*'a'"):
+            call(a=5)
+
     def test_add1(self):
         # similar to what IPython is doing in traitlets.config.application
         @decorator

@@ -399,6 +399,12 @@ def decorator(caller, _func=None, kwsyntax=False):
 
     def dec(func=None, *args, **kw):
         na = len(args) + 1
+        allowed = {p.name for p in dec_params[na:] if p.default is not EMPTY}
+        for name in kw:
+            if name not in allowed:  # would be silently ignored
+                raise TypeError(
+                    '%s() got an unexpected keyword argument %r'
+                    % (dec.__name__, name))
         extras = args + tuple(kw.get(p.name, p.default)
                               for p in dec_params[na:]
                               if p.default is not EMPTY)
